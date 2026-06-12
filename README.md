@@ -55,6 +55,7 @@ The headline isn't just the 1.5× on short prompts — it's that step time stops
 - **The reserve compute buffer lands on the lm_head GPU and scales with `n_ubatch`**, which the CLI auto-grows from `-n` (`blocks×256 + 2048`). At `-n 2048` that's a ~6GB worst-case reservation on one card. Keep `-n` honest, and use an asymmetric `-ts` that keeps the lm_head GPU light (we run `-ts 7,3`).
 - ggml's VMM pool growth (`cuMemCreate`) hard-aborts on OOM with no fallback — if you're within ~1GB of full on the lm_head card, a long-context generation can still kill the process. Leave margin for whatever else shares the card.
 - Tested on exactly one topology: 2× identical 16GB cards, layer split. Row split, >2 GPUs, and mixed-VRAM setups are unvalidated.
+- On our cards `-n 512` (n_ubatch 2560) reproducibly hard-crashes in the CUDA pool allocator while 1024/1536/2048 run fine — another face of the pool-grow fragility above. If you hit `CUDA error: out of memory` at startup, try a different `-n` / `-ts` before assuming the patch is at fault.
 - Thinking disabled via a separate one-line patch (`enable_thinking=false` env gate) — the diffusion example exposes no `--reasoning` flag; the hidden thought channel otherwise dominates generation time.
 
 ## Disclosure & why this isn't a PR
@@ -76,7 +77,7 @@ cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<your-arch> \
 cmake --build build -j --target llama-diffusion-cli
 
 ./build/bin/llama-diffusion-cli -m diffusiongemma-26B-A4B-it-Q4_K_M.gguf \
-  -ngl 99 -sm layer -ts 7,3 -p "hello" -n 512 \
+  -ngl 99 -sm layer -ts 7,3 -p "hello" -n 1024 \
   --diffusion-eb auto --diffusion-kv-cache on \
   --diffusion-gpu-sampling on --diffusion-gpu-sample-reduce on
 ```
